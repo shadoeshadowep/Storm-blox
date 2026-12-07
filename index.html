@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Meu Jogo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1e1b4b">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#1e1b4b;color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+.card{background:#312e81;border-radius:16px;padding:24px;width:100%;max-width:360px}
+h1{margin:0 0 16px;font-size:22px;text-align:center}
+.tabs{display:flex;gap:8px;margin-bottom:16px}
+.tabs button{flex:1;padding:10px;border:0;border-radius:8px;background:#4338ca;color:#fff;font-size:15px}
+.tabs button.on{background:#f59e0b;color:#000;font-weight:700}
+input{width:100%;padding:12px;margin-bottom:10px;border:0;border-radius:8px;font-size:16px}
+.go{width:100%;padding:12px;border:0;border-radius:8px;background:#22c55e;color:#000;font-size:16px;font-weight:700}
+.link{background:none;border:0;color:#c7d2fe;text-decoration:underline;width:100%;margin-top:10px;font-size:14px}
+#msg{margin-top:12px;font-size:14px;text-align:center;min-height:20px}
+.err{color:#fca5a5}.ok{color:#86efac}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="auth">
+    <h1>🎮 Meu Jogo</h1>
+    <div class="tabs">
+      <button id="tabIn" class="on" type="button">Entrar</button>
+      <button id="tabUp" type="button">Criar conta</button>
+    </div>
+    <input id="user" class="hide" placeholder="Nome de usuário" autocomplete="username" maxlength="20">
+    <input id="email" type="email" placeholder="E-mail" autocomplete="email">
+    <input id="pass" type="password" placeholder="Senha (mín. 6 caracteres)" autocomplete="current-password">
+    <button id="submit" class="go" type="button">Entrar</button>
+    <button id="forgot" class="link" type="button">Esqueci minha senha</button>
+  </div>
+  <div id="game" class="hide">
+    <h1>Olá, <span id="who"></span>!</h1>
+    <!-- COLOQUE SEU JOGO AQUI. Use window.currentUser para o usuário logado. -->
+    <div id="gameArea" style="text-align:center;margin:16px 0">Login feito com sucesso ✅</div>
+    <button id="logout" class="go" type="button" style="background:#ef4444;color:#fff">Sair</button>
+  </div>
+  <div id="msg"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// 1) Crie um projeto grátis em supabase.com
+// 2) Cole abaixo a URL e a chave "anon public" (Project Settings > API)
+const SUPABASE_URL = "COLE_SUA_URL_AQUI";
+const SUPABASE_KEY = "COLE_SUA_CHAVE_ANON_AQUI";
+
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+let modo = "in";
+
+function msg(t, ok){ $("msg").textContent = t; $("msg").className = ok ? "ok" : "err"; }
+
+function setModo(m){
+  modo = m;
+  $("tabIn").classList.toggle("on", m==="in");
+  $("tabUp").classList.toggle("on", m==="up");
+  $("user").classList.toggle("hide", m==="in");
+  $("submit").textContent = m==="in" ? "Entrar" : "Criar conta";
+  $("pass").autocomplete = m==="in" ? "current-password" : "new-password";
+  msg("");
+}
+$("tabIn").onclick = () => setModo("in");
+$("tabUp").onclick = () => setModo("up");
+
+function mostrarJogo(user){
+  window.currentUser = user;
+  $("who").textContent = user.user_metadata?.username || user.email;
+  $("auth").classList.add("hide");
+  $("game").classList.remove("hide");
+  msg("");
+}
+function mostrarLogin(){
+  window.currentUser = null;
+  $("game").classList.add("hide");
+  $("auth").classList.remove("hide");
+}
+
+function traduzir(e){
+  const m = (e.message || "").toLowerCase();
+  if (m.includes("invalid login")) return "E-mail ou senha incorretos.";
+  if (m.includes("already registered")) return "Este e-mail já tem conta.";
+  if (m.includes("password")) return "A senha precisa ter pelo menos 6 caracteres.";
+  if (m.includes("email")) return "E-mail inválido.";
+  return "Erro: " + e.message;
+}
+
+$("submit").onclick = async () => {
+  const email = $("email").value.trim(), password = $("pass").value, username = $("user").value.trim();
+  if (!email || !password) return msg("Preencha e-mail e senha.");
+  if (modo === "up" && username.length < 3) return msg("Nome de usuário: mínimo 3 letras.");
+  $("submit").disabled = true;
+  try {
+    if (modo === "up") {
+      const { data, error } = await db.auth.signUp({ email, password, options: { data: { username } } });
+      if (error) throw error;
+      if (data.session) mostrarJogo(data.user);
+      else msg("Conta criada! Confirme pelo e-mail que enviamos.", true);
+    } else {
+      const { data, error } = await db.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      mostrarJogo(data.user);
+    }
+  } catch (e) { msg(traduzir(e)); }
+  $("submit").disabled = false;
+};
+
+$("forgot").onclick = async () => {
+  const email = $("email").value.trim();
+  if (!email) return msg("Digite seu e-mail primeiro.");
+  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: location.href });
+  if (error) msg(traduzir(error)); else msg("Enviamos um link para redefinir a senha.", true);
+};
+
+$("logout").onclick = async () => { await db.auth.signOut(); mostrarLogin(); };
+
+// Mantém o login ao reabrir o app
+db.auth.getSession().then(({ data }) => { if (data.session) mostrarJogo(data.session.user); });
+db.auth.onAuthStateChange((_e, s) => { if (!s) mostrarLogin(); });
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
